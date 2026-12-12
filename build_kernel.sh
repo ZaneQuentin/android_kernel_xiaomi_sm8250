@@ -88,12 +88,12 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     #    4.19 上 susfs 内核态 redirect 处理有 BUG() 断言缺陷（2026-10-27 panic 实证），
     #    susfs4ksu 4.19 分支已停更（2025-02-23），无修复来源。
     # === v3 变更（对照 v2 d5e9e025 pin）===
-    # pin 升级 d5e9e025 -> ee6f4c6d（BakaSU main 2026-12-11 HEAD，KSU 内核版本预计 35308）。
+    # pin 升级 d5e9e025 -> bd5ca0141e（2026-10-29）。ee6f4c6d（12-11 HEAD）实测与树内
+    # SUSFS v2.3.0 不兼容（dispatch.c 引用 CMD_SUSFS_SET_*_UID_FILTER，树内无此定义，编译失败），
+    # 故退到 susfs sync（0799a6787d）之前的 bd5ca0141e。
     # 动机：春秋 Abnormal Environment(k) 时延侧信道——bd5ca0141e 时延信号修复、
     # 2b558ca5ff 检测点修复、0799a6787d susfs 同步。SUSFS 树内 v2.3.0 不动。
-    # 注意：selinux_hide 已拆为目录，context_add_hash 移至 selinux_hide/selinux_hide_auto.c，
-    # 迁移自检路径已同步修正。
-    KSU_COMMIT="ee6f4c6d95aceb355856382e933b796e32df47d1"
+        KSU_COMMIT="bd5ca0141e4f4798dea3e769b30680c076850c8c"
     echo "[*] Downloading and running BakaSU remote setup script..."
     curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash
     echo "[*] Pinning KernelSU to ${KSU_COMMIT} ..."
@@ -101,7 +101,7 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     # === 迁移自检：确认新 pin 的关键特性在位 ===
     echo "[*] Verifying new pin capabilities ..."
     ( cd KernelSU \
-      && grep -q 'context_add_hash' kernel/feature/selinux_hide/selinux_hide_auto.c \
+      && grep -q 'context_add_hash' kernel/feature/selinux_hide.c \
       && echo "  [ok] context_add_hash fix present" \
       && grep -q 'KERNEL_SU_UAPI_VERSION = 6' uapi/supercall.h \
       && echo "  [ok] uapi version = 6" \
