@@ -138,7 +138,9 @@ echo " [*] Initializing AnyKernel3 Workspace"
 echo "==========================================="
 rm -rf anykernel
 echo "[*] Cloning AnyKernel3..."
-git clone https://github.com/AstideLabs/AnyKernel3 -b kona --single-branch --depth=1 anykernel
+# AstideLabs/AnyKernel3 已不可访问（404），改用其官方 Release 包作模板（剥离 kernels 后复用）
+curl -LSs -o /tmp/ak3_template.zip "https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_ReSukiSU-SuSFS_20260821_104100_anykernel3_a8adb967.zip"
+mkdir -p anykernel && unzip -q -o /tmp/ak3_template.zip -d anykernel && rm -rf anykernel/kernels
 echo "[+] AnyKernel3 cloned successfully."
 echo "[*] Adjusting AnyKernel3..."
 sed -i "s/^device\.name1=.*/device.name1=${DEVICE_NAME}/" anykernel/anykernel.sh
