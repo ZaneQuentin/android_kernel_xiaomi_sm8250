@@ -87,7 +87,13 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     # 5. ⚠️ 永久红线：CONFIG_KSU_SUSFS 下绝不再启用 open_redirect（任何配置路径）——
     #    4.19 上 susfs 内核态 redirect 处理有 BUG() 断言缺陷（2026-10-27 panic 实证），
     #    susfs4ksu 4.19 分支已停更（2025-02-23），无修复来源。
-    KSU_COMMIT="d5e9e025b8b49155f8014684d64c91742b465f65"
+    # === v3 变更（对照 v2 d5e9e025 pin）===
+    # pin 升级 d5e9e025 -> ee6f4c6d（BakaSU main 2026-12-11 HEAD，KSU 内核版本预计 35308）。
+    # 动机：春秋 Abnormal Environment(k) 时延侧信道——bd5ca0141e 时延信号修复、
+    # 2b558ca5ff 检测点修复、0799a6787d susfs 同步。SUSFS 树内 v2.3.0 不动。
+    # 注意：selinux_hide 已拆为目录，context_add_hash 移至 selinux_hide/selinux_hide_auto.c，
+    # 迁移自检路径已同步修正。
+    KSU_COMMIT="ee6f4c6d95aceb355856382e933b796e32df47d1"
     echo "[*] Downloading and running BakaSU remote setup script..."
     curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash
     echo "[*] Pinning KernelSU to ${KSU_COMMIT} ..."
@@ -95,7 +101,7 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     # === 迁移自检：确认新 pin 的关键特性在位 ===
     echo "[*] Verifying new pin capabilities ..."
     ( cd KernelSU \
-      && grep -q 'context_add_hash' kernel/feature/selinux_hide.c \
+      && grep -q 'context_add_hash' kernel/feature/selinux_hide/selinux_hide_auto.c \
       && echo "  [ok] context_add_hash fix present" \
       && grep -q 'KERNEL_SU_UAPI_VERSION = 6' uapi/supercall.h \
       && echo "  [ok] uapi version = 6" \
