@@ -105,8 +105,9 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     grep -q 'KERNEL_SU_UAPI_VERSION = 7;' KernelSU/uapi/supercall.h
     grep -q 'KSU_COMPAT_HAS_CONTEXT_ADD_HASH' KernelSU/kernel/tools/kernel_compat.mk
     grep -q 'KSU_COMPAT_HAS_ALLOC_ANON_INODE' KernelSU/kernel/tools/kernel_compat.mk
-    # 树内 SUSFS v2.3.0 无 v2.4.0 新增的 uid bitmap filter 命令/函数，
-    # 仅剥离这 2 处无条件编译的引用，其余 uapi 7 与 SUSFS v2.3.0 功能全部保留。
+    # 树内 SUSFS v2.3.0 缺少上游 v2.4.0 新增的若干函数/命令；
+    # 静态比对后仅剥离以下 6 处会实际编译的引用，其余 uapi 7 与
+    # SUSFS v2.3.0 功能全部保留。
     python3 - <<'SUSFSPATCH'
 blocks = [
     ("KernelSU/kernel/supercall/dispatch.c", """    case CMD_SUSFS_SET_SUS_PATH_UID_FILTER: {
@@ -114,19 +115,37 @@ blocks = [
         return 0;
     }
 """),
+    ("KernelSU/kernel/supercall/dispatch.c", """    case CMD_SUSFS_SET_PRIORITY_UID_FILTER: {
+        susfs_set_priority_uid_filter(arg);
+        return 0;
+    }
+"""),
+    ("KernelSU/kernel/manager/throne_tracker.c", """#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+    // Refresh after tracking completes, including deferred scans.
+    susfs_parse_priority_app_strings();
+#endif
+"""),
     ("KernelSU/kernel/manager/throne_tracker.c", """#ifdef CONFIG_KSU_SUSFS_SUS_PATH
     // Renew the sus path uid bitmap filter
     susfs_parse_sus_path_app_strings();
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 """),
+    ("KernelSU/kernel/selinux/sepolicy.c", """#ifdef CONFIG_KSU_SUSFS
+        susfs_add_sus_avd_allowed_by_type(src->value, tgt->value, cls->value, node->datum.u.data);
+#endif // #ifdef CONFIG_KSU_SUSFS
+"""),
+    ("KernelSU/kernel/selinux/sepolicy.c", """#ifdef CONFIG_KSU_SUSFS
+    susfs_add_sus_type(type_name, type->value);
+#endif // #ifdef CONFIG_KSU_SUSFS
+"""),
 ]
 for p, blk in blocks:
     s = open(p, encoding="utf-8").read()
-    assert blk in s, "block not found in " + p
+    assert blk in s, "block not found in " + p + "\\n" + blk
     open(p, "w", encoding="utf-8").write(s.replace(blk, "", 1))
 SUSFSPATCH
-    if grep -rn 'CMD_SUSFS_SET_SUS_PATH_UID_FILTER\|susfs_set_sus_path_uid_filter\|susfs_parse_sus_path_app_strings' KernelSU/kernel/; then
-        echo "[!] Remaining SUSFS v2.4.0 reference detected"
+    if grep -rnE 'CMD_SUSFS_SET_SUS_PATH_UID_FILTER|susfs_set_sus_path_uid_filter|susfs_parse_sus_path_app_strings|CMD_SUSFS_SET_PRIORITY_UID_FILTER|susfs_set_priority_uid_filter|susfs_parse_priority_app_strings|susfs_add_sus_avd_allowed_by_type\(|susfs_add_sus_type\(' KernelSU/kernel/ | grep -v 'extern '; then
+        echo "[!] Remaining SUSFS v2.4.0 call detected"
         exit 1
     fi
     # SUSFS 上游构建检查移除硬错误以保留 SUSFS 功能（防御性）
