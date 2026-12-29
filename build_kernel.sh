@@ -87,42 +87,48 @@ fi
 # ==========================================
 if [ "$ENABLE_KSU" -eq 1 ]; then
     echo "==========================================="
-    echo " [*] Initializing KernelSU (ReSukiSU) Setup"
+    echo " [*] Initializing KernelSU (BakaSU uapi 7) Setup"
     echo "==========================================="
-    # 2026-11-07：对齐到 main HEAD，使内核侧 driver version 与管理器/ksud (35257) 一致
-    #   （原 pin fa12ffde 对应 35225，管理器已是 35257 -> 春秋报 Abnormal Environment(k)）
-    # 基线：包含 selinux_hide 时间侧信道修复的提交
-    # (cherry-pick of tiann/KernelSU#3877, "fix time side-channel detection in selinux hide")
-    # 注：sync-upstream 分支已改用 5.x API (close_fd / ksu_preinit_handle_execve_manual)，
-    #     在 4.19 上链接失败，故仍使用本基线。
-    KSU_COMMIT="516d3e87fbc986ccefdde2c2765f1700612441a9"
+    # 2026-12-30: 升级内核侧 KernelSU 驱动到 uapi 7，对齐 BakaSU v1.0.0
+    # 管理器/ksud (35354/7)。isFullFeatured() 判定条件为
+    # kernelUAPIVersion == managerUAPIVersion，旧 pin 516d3e87 (uapi 6)
+    # 触发首页「需要更新内核」红条并降级功能。
+    # 591cb52819a0c2fb5f4e3d1cf239eba5a201a842 (2026-12-26) 声明 uapi 7，
+    # 且内置 KSU_COMPAT_HAS_CONTEXT_ADD_HASH / KSU_COMPAT_HAS_ALLOC_ANON_INODE
+    # 等 4.19 兼容自动检测（含 #731 4.19- anon inode 修复）。
+    KSU_COMMIT="591cb52819a0c2fb5f4e3d1cf239eba5a201a842"
     echo "[*] Downloading and running BakaSU remote setup script..."
     curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash
     echo "[*] Pinning KernelSU to ${KSU_COMMIT} ..."
     ( cd KernelSU && git fetch -q origin main && git checkout -q "${KSU_COMMIT}" && git log -1 --oneline )
-    # === 追加 backport: d7260ca1 "kernel: check context_add_hash before operate sidtab" ===
-    # 4.19 CLO 已回移 sidtab 反向哈希表(context_add_hash)，缺少该检查会让同一 context
-    # 映射到多个 sid，selinux_hide 因此留下可被探测的不一致。
-    # 只取该提交的 selinux_hide.c / kernel_compat.mk 两个文件（= fa12ffde + 此修复）。
-    echo "[*] Backporting context_add_hash fix (d7260ca1) ..."
-    ( cd KernelSU \
-      && git fetch -q origin "+refs/heads/*:refs/remotes/origin/*" \
-      && git checkout -q d7260ca1e5c128061122924d0d48754e361e135c -- \
-             kernel/feature/selinux_hide.c kernel/tools/kernel_compat.mk \
-      && grep -n 'KSU_COMPAT_HAS_CONTEXT_ADD_HASH' kernel/tools/kernel_compat.mk kernel/feature/selinux_hide.c | head -5 )
-    # uapi 对齐：管理器 BakaSU-DEV 为 (35245/6)。内核若报 5 则
-    # isFullFeatured()==false -> 管理器降级、隐藏「超级用户/模块」页、模块不挂载。
-    # uapi 5->6 为纯增量(新增 feature id 6 / PREINIT flag / LOOKUP_SYMBOLS ioctl)，
-    # supported 字段 bit0 语义不变，故旧内核声明 uapi 6 兼容。
-    sed -i 's/KERNEL_SU_UAPI_VERSION = 5;/KERNEL_SU_UAPI_VERSION = 6;/' KernelSU/uapi/supercall.h
-    grep -n 'KERNEL_SU_UAPI_VERSION =' KernelSU/uapi/supercall.h
-    # SUSFS 上游暂时中止与新版 KernelSU 的构建检查，移除硬错误以保留 SUSFS 功能
-    # （仅影响 make 层的 “Please wait susfs update.” error，不改动任何代码）
-    if [ -f KernelSU/kernel/tools/susfs_compat.mk ]; then
-        sed -i '/\$(error Please wait susfs update\.)/d' KernelSU/kernel/tools/susfs_compat.mk
-        echo "[*] susfs_compat.mk: hard error removed, SUSFS kept enabled."
+    echo "[*] Verifying uapi 7 and 4.19 compat ..."
+    grep -q 'KERNEL_SU_UAPI_VERSION = 7;' KernelSU/uapi/supercall.h
+    grep -q 'KSU_COMPAT_HAS_CONTEXT_ADD_HASH' KernelSU/kernel/tools/kernel_compat.mk
+    grep -q 'KSU_COMPAT_HAS_ALLOC_ANON_INODE' KernelSU/kernel/tools/kernel_compat.mk
+    # 树内 SUSFS v2.3.0 无 CMD_SUSFS_SET_SUS_PATH_UID_FILTER /
+    # susfs_set_sus_path_uid_filter（v2.4.0 新增），仅剥离该 case，
+    # 其余 uapi 7 与 SUSFS v2.3.0 功能全部保留。
+    python3 - <<'SUSFSPATCH'
+p = "KernelSU/kernel/supercall/dispatch.c"
+s = open(p, encoding="utf-8").read()
+blk = """    case CMD_SUSFS_SET_SUS_PATH_UID_FILTER: {
+        susfs_set_sus_path_uid_filter(arg);
+        return 0;
+    }
+"""
+assert blk in s, "SUSFS uid filter case not found"
+open(p, "w", encoding="utf-8").write(s.replace(blk, "", 1))
+SUSFSPATCH
+    if grep -rn 'CMD_SUSFS_SET_SUS_PATH_UID_FILTER\|susfs_set_sus_path_uid_filter' KernelSU/kernel/; then
+        echo "[!] Remaining SUSFS v2.4.0 reference detected"
+        exit 1
     fi
-    echo "[+] KernelSU setup finished."
+    # SUSFS 上游构建检查移除硬错误以保留 SUSFS 功能（防御性）
+    if [ -f KernelSU/kernel/tools/susfs_compat.mk ]; then
+        sed -i '/\$(error /d' KernelSU/kernel/tools/susfs_compat.mk
+        echo "[*] susfs_compat.mk: hard errors removed, SUSFS kept enabled."
+    fi
+    echo "[+] KernelSU setup finished (uapi 7)."
 fi
 
 # ==========================================
