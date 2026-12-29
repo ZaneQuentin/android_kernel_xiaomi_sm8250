@@ -105,21 +105,27 @@ if [ "$ENABLE_KSU" -eq 1 ]; then
     grep -q 'KERNEL_SU_UAPI_VERSION = 7;' KernelSU/uapi/supercall.h
     grep -q 'KSU_COMPAT_HAS_CONTEXT_ADD_HASH' KernelSU/kernel/tools/kernel_compat.mk
     grep -q 'KSU_COMPAT_HAS_ALLOC_ANON_INODE' KernelSU/kernel/tools/kernel_compat.mk
-    # 树内 SUSFS v2.3.0 无 CMD_SUSFS_SET_SUS_PATH_UID_FILTER /
-    # susfs_set_sus_path_uid_filter（v2.4.0 新增），仅剥离该 case，
-    # 其余 uapi 7 与 SUSFS v2.3.0 功能全部保留。
+    # 树内 SUSFS v2.3.0 无 v2.4.0 新增的 uid bitmap filter 命令/函数，
+    # 仅剥离这 2 处无条件编译的引用，其余 uapi 7 与 SUSFS v2.3.0 功能全部保留。
     python3 - <<'SUSFSPATCH'
-p = "KernelSU/kernel/supercall/dispatch.c"
-s = open(p, encoding="utf-8").read()
-blk = """    case CMD_SUSFS_SET_SUS_PATH_UID_FILTER: {
+blocks = [
+    ("KernelSU/kernel/supercall/dispatch.c", """    case CMD_SUSFS_SET_SUS_PATH_UID_FILTER: {
         susfs_set_sus_path_uid_filter(arg);
         return 0;
     }
-"""
-assert blk in s, "SUSFS uid filter case not found"
-open(p, "w", encoding="utf-8").write(s.replace(blk, "", 1))
+"""),
+    ("KernelSU/kernel/manager/throne_tracker.c", """#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+    // Renew the sus path uid bitmap filter
+    susfs_parse_sus_path_app_strings();
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+"""),
+]
+for p, blk in blocks:
+    s = open(p, encoding="utf-8").read()
+    assert blk in s, "block not found in " + p
+    open(p, "w", encoding="utf-8").write(s.replace(blk, "", 1))
 SUSFSPATCH
-    if grep -rn 'CMD_SUSFS_SET_SUS_PATH_UID_FILTER\|susfs_set_sus_path_uid_filter' KernelSU/kernel/; then
+    if grep -rn 'CMD_SUSFS_SET_SUS_PATH_UID_FILTER\|susfs_set_sus_path_uid_filter\|susfs_parse_sus_path_app_strings' KernelSU/kernel/; then
         echo "[!] Remaining SUSFS v2.4.0 reference detected"
         exit 1
     fi
