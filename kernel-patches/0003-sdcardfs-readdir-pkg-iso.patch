@@ -1,0 +1,60 @@
+diff --git a/fs/sdcardfs/file.c b/fs/sdcardfs/file.c
+index 271c4c4..7511efc 100644
+--- a/fs/sdcardfs/file.c
++++ b/fs/sdcardfs/file.c
+@@ -85,17 +85,54 @@ static ssize_t sdcardfs_write(struct file *file, const char __user *buf,
+ 	return err;
+ }
+ 
++struct sdcardfs_dir_context {
++	struct dir_context ctx;
++	struct dir_context *orig;
++	struct inode *parent;
++};
++
++static int sdcardfs_filter_actor(struct dir_context *ctx, const char *name,
++				 int namelen, loff_t pos, u64 ino,
++				 unsigned int d_type)
++{
++	struct sdcardfs_dir_context *sctx =
++		container_of(ctx, struct sdcardfs_dir_context, ctx);
++	struct qstr qname;
++
++	qname.name = name;
++	qname.len = namelen;
++	qname.hash = 0;
++
++	if (sdcardfs_pkg_dir_hidden(sctx->parent, &qname))
++		return 0;
++
++	return sctx->orig->actor(sctx->orig, name, namelen, pos, ino, d_type);
++}
++
+ static int sdcardfs_readdir(struct file *file, struct dir_context *ctx)
+ {
+ 	int err;
+ 	struct file *lower_file = NULL;
+ 	struct dentry *dentry = file->f_path.dentry;
++	struct sdcardfs_dir_context sctx;
+ 
+ 	lower_file = sdcardfs_lower_file(file);
+ 
++	/*
++	 * 包目录隔离（与 lookup/d_revalidate 一致）：
++	 * 非属主普通应用列 Android/{data,obb,media} 时，过滤掉其他包的目录项。
++	 * 原生 sdcardfs 的 readdir 不做包可见性过滤，直接透传下层全部条目，
++	 * 检测方可以靠列目录拿到已安装包名，再与 pm 结果对比判定「隐藏应用列表生效」。
++	 */
++	sctx.orig = ctx;
++	sctx.parent = d_inode(dentry);
++	sctx.ctx.actor = sdcardfs_filter_actor;
++	sctx.ctx.pos = ctx->pos;
++
+ 	lower_file->f_pos = file->f_pos;
+-	err = iterate_dir(lower_file, ctx);
++	err = iterate_dir(lower_file, &sctx.ctx);
+ 	file->f_pos = lower_file->f_pos;
++	ctx->pos = sctx.ctx.pos;
+ 	if (err >= 0)		/* copy the atime */
+ 		fsstack_copy_attr_atime(d_inode(dentry),
+ 					file_inode(lower_file));
