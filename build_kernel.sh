@@ -293,7 +293,13 @@ build_target() {
         scripts/config --file "${OUT_DIR}/.config" \
             -e KSU \
             -e THREAD_INFO_IN_TASK \
-            -e KSU_SUSFS
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+        # 必选：/proc/kallsyms 隐藏 ksu/susfs 符号（kallsyms.c s_show 按前缀过滤）
+        grep -q '^CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' "${OUT_DIR}/.config" || {
+            echo "[!] CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS not enabled (Kconfig default n)"
+            exit 1
+        }
     fi
 
     # 3. MIUI configurations
