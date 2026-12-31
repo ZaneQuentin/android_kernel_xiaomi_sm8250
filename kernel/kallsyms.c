@@ -688,12 +688,7 @@ static int s_show(struct seq_file *m, void *p)
 			susfs_starts_with(iter->name, "do_disable_escape_to_root") ||
 			susfs_starts_with(iter->name, "kernelsu_init") ||
 			susfs_starts_with(iter->name, "setup_ksu_cred") ||
-			susfs_starts_with(iter->name, "is_task_ksu_domain") ||
-			susfs_ends_with(iter->name, ".ksu_sid") ||
-			susfs_ends_with(iter->name, "kernelsu_init6") ||
-			susfs_ends_with(iter->name, "anon_ksu_ioctl") ||
-			susfs_ends_with(iter->name, "anon_ksu_release") ||
-			susfs_ends_with(iter->name, "anon_ksu_fops"))
+			susfs_starts_with(iter->name, "is_task_ksu_domain"))
 		{
 			return 0;
 		}
