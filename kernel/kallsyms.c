@@ -682,8 +682,6 @@ static int s_show(struct seq_file *m, void *p)
 			susfs_starts_with(iter->name, "getenforce") ||
 			susfs_starts_with(iter->name, "setenforce") ||
 			susfs_starts_with(iter->name, "is_zygote") ||
-			susfs_starts_with(iter->name, "manage_try_umount") ||
-			susfs_starts_with(iter->name, "do_disable_escape_to_root") ||
 			susfs_starts_with(iter->name, "setup_ksu_cred") ||
 			susfs_starts_with(iter->name, "is_task_ksu_domain"))
 		{
